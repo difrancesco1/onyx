@@ -77,16 +77,51 @@ export default function ReleaseNotesPage() {
     }
   );
 
-  // Check if app version differs from changelog version
+  // Check if app version is older than changelog version
   // Strip "-cloud.X" suffix but keep "-beta.X" (e.g., "v1.2.0-cloud.4" -> "v1.2.0")
   const getBaseVersion = (version: string) =>
     version.replace(/-cloud\.\d+$/, "");
+
+  // Validate version format: vX.Y.Z with optional -suffix.N
+  const isValidVersionFormat = (version: string): boolean => {
+    return /^v\d+\.\d+\.\d+(-[\w]+(\.\d+)?)?$/.test(version);
+  };
+
+  // Compare versions: returns true if v1 < v2
+  const isVersionOlder = (v1: string, v2: string): boolean => {
+    const parse = (v: string) => {
+      const base = getBaseVersion(v).replace(/^v/, "");
+      const [main, suffix] = base.split("-");
+      const parts = main?.split(".").map(Number) || [];
+      return { parts, suffix };
+    };
+    const a = parse(v1);
+    const b = parse(v2);
+
+    // Compare major.minor.patch
+    for (let i = 0; i < Math.max(a.parts.length, b.parts.length); i++) {
+      const aPart = a.parts[i] || 0;
+      const bPart = b.parts[i] || 0;
+      if (aPart < bPart) return true;
+      if (aPart > bPart) return false;
+    }
+
+    // Same base version - beta is older than stable
+    if (a.suffix && !b.suffix) return true; // v1.2.0-beta.1 < v1.2.0
+    if (!a.suffix && b.suffix) return false; // v1.2.0 > v1.2.0-beta.1
+
+    return false; // Equal versions
+  };
+
   const appVersion = versionData?.backend_version;
   const changelogVersion = data?.latest_version;
+  // Only show version mismatch if both versions are in valid format
   const isVersionMismatch =
     appVersion &&
     changelogVersion &&
-    getBaseVersion(appVersion) !== getBaseVersion(changelogVersion);
+    isValidVersionFormat(appVersion) &&
+    isValidVersionFormat(changelogVersion) &&
+    isVersionOlder(appVersion, changelogVersion);
 
   // Initialize cooldown from server response on first load only
   useEffect(() => {
