@@ -47,13 +47,15 @@ function getDisplayName(email?: string, personalName?: string): string {
 }
 
 interface SettingsPopoverProps {
-  onUserSettingsClick: () => void;
-  onNotificationsClick: () => void;
+  onClose: () => void;
+  onOpenUserSettings: () => void;
+  onOpenNotifications: () => void;
 }
 
 function SettingsPopover({
-  onUserSettingsClick,
-  onNotificationsClick,
+  onClose,
+  onOpenUserSettings,
+  onOpenNotifications,
 }: SettingsPopoverProps) {
   const { user } = useUser();
   const { data: notifications } = useSWR<Notification[]>(
@@ -90,22 +92,21 @@ function SettingsPopover({
     <>
       <PopoverMenu>
         {[
-          // TODO (@raunakab):
-          // Not sure what this does; leave it out for now.
-          // ...dropdownItems.map((item, index) => (
-          //   <NavigationTab key={index} href={item.link}>
-          //     {item.title}
-          //   </NavigationTab>
-          // )),
           <div key="user-settings" data-testid="Settings/user-settings">
-            <LineItem icon={SvgUser} onClick={onUserSettingsClick}>
+            <LineItem
+              icon={SvgUser}
+              onClick={() => {
+                onClose();
+                onOpenUserSettings();
+              }}
+            >
               User Settings
             </LineItem>
           </div>,
           <LineItem
             key="notifications"
             icon={SvgBell}
-            onClick={onNotificationsClick}
+            onClick={onOpenNotifications}
           >
             {`Notifications ${
               notifications && notifications.length > 0
@@ -117,6 +118,7 @@ function SettingsPopover({
             key="release-notes"
             icon={SvgSparkle}
             onClick={() => {
+              onClose();
               router.push("/chat/release-notes");
             }}
           >
@@ -220,11 +222,9 @@ export default function Settings({ folded }: SettingsProps) {
         <PopoverContent align="end" side="right">
           {popupState === "Settings" && (
             <SettingsPopover
-              onUserSettingsClick={() => {
-                setPopupState(undefined);
-                userSettingsModal.toggle(true);
-              }}
-              onNotificationsClick={() => setPopupState("Notifications")}
+              onClose={() => setPopupState(undefined)}
+              onOpenUserSettings={() => userSettingsModal.toggle(true)}
+              onOpenNotifications={() => setPopupState("Notifications")}
             />
           )}
           {popupState === "Notifications" && (
