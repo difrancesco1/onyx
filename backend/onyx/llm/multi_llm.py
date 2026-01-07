@@ -7,8 +7,15 @@ from typing import TYPE_CHECKING
 from typing import Union
 
 from langchain_core.messages import BaseMessage
+from tenacity import retry
+from tenacity import retry_if_exception_type
+from tenacity import stop_after_attempt
+from tenacity import wait_random_exponential
 
 from onyx.configs.app_configs import MOCK_LLM_RESPONSE
+from onyx.configs.chat_configs import LLM_RETRY_BASE_DELAY_SECONDS
+from onyx.configs.chat_configs import LLM_RETRY_MAX_ATTEMPTS
+from onyx.configs.chat_configs import LLM_RETRY_MAX_DELAY_SECONDS
 from onyx.configs.chat_configs import QA_TIMEOUT
 from onyx.configs.model_configs import DEFAULT_REASONING_EFFORT
 from onyx.configs.model_configs import GEN_AI_TEMPERATURE
@@ -27,6 +34,7 @@ from onyx.llm.model_response import Usage
 from onyx.llm.models import OPENAI_REASONING_EFFORT
 from onyx.llm.utils import build_litellm_passthrough_kwargs
 from onyx.llm.utils import is_true_openai_model
+from onyx.llm.utils import LLM_TRANSIENT_EXCEPTIONS
 from onyx.llm.utils import model_is_reasoning_model
 from onyx.llm.well_known_providers.constants import VERTEX_CREDENTIALS_FILE_KWARG
 from onyx.llm.well_known_providers.constants import VERTEX_LOCATION_KWARG
@@ -281,7 +289,7 @@ class LitellmLLM(LLM):
     ) -> Union["ModelResponse", "CustomStreamWrapper"]:
         self._record_call(prompt)
         from onyx.llm.litellm_singleton import litellm
-        from litellm.exceptions import Timeout, RateLimitError
+        from litellm.exceptions import RateLimitError, Timeout
 
         #########################
         # Flags that modify the final arguments
@@ -366,10 +374,8 @@ class LitellmLLM(LLM):
             user_identity=user_identity,
         )
 
-        try:
-            # NOTE: must pass in None instead of empty strings
-            # otherwise litellm can have some issues with bedrock
-            response = litellm.completion(
+        def _make_completion_request() -> Union["ModelResponse", "CustomStreamWrapper"]:
+            return litellm.completion(
                 mock_response=MOCK_LLM_RESPONSE,
                 model=model,
                 api_key=self._api_key or None,
@@ -386,7 +392,24 @@ class LitellmLLM(LLM):
                 **optional_kwargs,
                 **passthrough_kwargs,
             )
-            return response
+
+        # Only retry non-streaming requests to avoid mid-stream retry issues
+        if not stream:
+            _make_completion_request = retry(
+                retry=retry_if_exception_type(LLM_TRANSIENT_EXCEPTIONS),
+                wait=wait_random_exponential(
+                    min=LLM_RETRY_BASE_DELAY_SECONDS, max=LLM_RETRY_MAX_DELAY_SECONDS
+                ),
+                stop=stop_after_attempt(LLM_RETRY_MAX_ATTEMPTS),
+                reraise=True,
+                before_sleep=lambda retry_state: logger.warning(
+                    f"LLM call failed with transient error: {retry_state.outcome.exception()}. "
+                    f"Retrying (attempt {retry_state.attempt_number}/{LLM_RETRY_MAX_ATTEMPTS})..."
+                ),
+            )(_make_completion_request)
+
+        try:
+            return _make_completion_request()
         except Exception as e:
             self._record_error(prompt, e)
             # for break pointing

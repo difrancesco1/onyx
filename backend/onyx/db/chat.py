@@ -1,10 +1,12 @@
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timedelta
+from typing import Any
 from typing import Tuple
 from uuid import UUID
 
 from fastapi import HTTPException
+from sqlalchemy import and_
 from sqlalchemy import delete
 from sqlalchemy import desc
 from sqlalchemy import exists
@@ -15,8 +17,8 @@ from sqlalchemy import Row
 from sqlalchemy import select
 from sqlalchemy import update
 from sqlalchemy.exc import MultipleResultsFound
-from sqlalchemy.orm import selectinload
 from sqlalchemy.orm import Session
+from sqlalchemy.orm import selectinload
 
 from onyx.chat.models import DocumentRelevance
 from onyx.configs.chat_configs import HARD_DELETE_CHATS
@@ -26,8 +28,10 @@ from onyx.context.search.models import SavedSearchDoc
 from onyx.context.search.models import SearchDoc as ServerSearchDoc
 from onyx.db.models import ChatMessage
 from onyx.db.models import ChatMessage__SearchDoc
+from onyx.db.models import ChatMessageFeedback
 from onyx.db.models import ChatSession
 from onyx.db.models import ChatSessionSharedStatus
+from onyx.db.models import Persona
 from onyx.db.models import SearchDoc as DBSearchDoc
 from onyx.db.models import ToolCall
 from onyx.db.models import User
@@ -1064,3 +1068,141 @@ def update_db_session_with_messages(
         db_session.flush()
 
     return chat_message
+
+
+def get_chat_analytics_for_period(
+    db_session: Session,
+    start_date: datetime,
+    end_date: datetime,
+) -> dict[str, Any]:
+    """
+    Get aggregate chat statistics for a specific date range.
+
+    Returns a dictionary with:
+    - total_sessions: Number of chat sessions created in the period
+    - total_messages: Number of chat messages sent in the period
+    - total_tokens: Sum of token counts for all messages
+    - positive_feedback: Count of positive feedback
+    - negative_feedback: Count of negative feedback
+    - messages_by_date: Dict mapping ISO date strings to message counts
+    - top_personas: List of dicts with persona_id, persona_name, session_count
+    """
+    # Count sessions (exclude deleted sessions)
+    session_count = db_session.execute(
+        select(func.count(ChatSession.id)).where(
+            and_(
+                ChatSession.time_created >= start_date,
+                ChatSession.time_created < end_date,
+                ChatSession.deleted.is_(False),
+            )
+        )
+    ).scalar_one()
+
+    # Count messages and sum tokens
+    message_stats = db_session.execute(
+        select(
+            func.count(ChatMessage.id),
+            func.coalesce(func.sum(ChatMessage.token_count), 0),
+        )
+        .join(ChatSession, ChatMessage.chat_session_id == ChatSession.id)
+        .where(
+            and_(
+                ChatMessage.time_sent >= start_date,
+                ChatMessage.time_sent < end_date,
+                ChatSession.deleted.is_(False),
+            )
+        )
+    ).one()
+    total_messages = message_stats[0] or 0
+    total_tokens = message_stats[1] or 0
+
+    # Count feedback by type
+    feedback_counts = db_session.execute(
+        select(
+            ChatMessageFeedback.is_positive,
+            func.count(ChatMessageFeedback.id),
+        )
+        .join(ChatMessage, ChatMessageFeedback.chat_message_id == ChatMessage.id)
+        .join(ChatSession, ChatMessage.chat_session_id == ChatSession.id)
+        .where(
+            and_(
+                ChatMessage.time_sent >= start_date,
+                ChatMessage.time_sent < end_date,
+                ChatSession.deleted.is_(False),
+                ChatMessageFeedback.is_positive.isnot(None),
+            )
+        )
+        .group_by(ChatMessageFeedback.is_positive)
+    ).all()
+
+    positive_feedback = 0
+    negative_feedback = 0
+    for is_positive, count in feedback_counts:
+        if is_positive is True:
+            positive_feedback = count
+        elif is_positive is False:
+            negative_feedback = count
+
+    # Messages grouped by date
+    messages_by_date_rows = db_session.execute(
+        select(
+            func.date_trunc("day", ChatMessage.time_sent).label("date"),
+            func.count(ChatMessage.id).label("count"),
+        )
+        .join(ChatSession, ChatMessage.chat_session_id == ChatSession.id)
+        .where(
+            and_(
+                ChatMessage.time_sent >= start_date,
+                ChatMessage.time_sent < end_date,
+                ChatSession.deleted.is_(False),
+            )
+        )
+        .group_by(func.date_trunc("day", ChatMessage.time_sent))
+        .order_by(func.date_trunc("day", ChatMessage.time_sent))
+    ).all()
+
+    messages_by_date: dict[str, int] = {}
+    for row in messages_by_date_rows:
+        if row.date:
+            date_str = row.date.strftime("%Y-%m-%d")
+            messages_by_date[date_str] = row.count
+
+    # Top personas by session count
+    top_personas_rows = db_session.execute(
+        select(
+            ChatSession.persona_id,
+            Persona.name.label("persona_name"),
+            func.count(ChatSession.id).label("session_count"),
+        )
+        .outerjoin(Persona, ChatSession.persona_id == Persona.id)
+        .where(
+            and_(
+                ChatSession.time_created >= start_date,
+                ChatSession.time_created < end_date,
+                ChatSession.deleted.is_(False),
+                ChatSession.persona_id.isnot(None),
+            )
+        )
+        .group_by(ChatSession.persona_id, Persona.name)
+        .order_by(func.count(ChatSession.id).desc())
+        .limit(5)
+    ).all()
+
+    top_personas = [
+        {
+            "persona_id": row.persona_id,
+            "persona_name": row.persona_name,
+            "session_count": row.session_count,
+        }
+        for row in top_personas_rows
+    ]
+
+    return {
+        "total_sessions": session_count or 0,
+        "total_messages": total_messages,
+        "total_tokens": int(total_tokens),
+        "positive_feedback": positive_feedback,
+        "negative_feedback": negative_feedback,
+        "messages_by_date": messages_by_date,
+        "top_personas": top_personas,
+    }

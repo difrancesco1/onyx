@@ -33,6 +33,15 @@ DISABLE_LLM_QUERY_REPHRASE = (
 # 1 edit per 20 characters, currently unused due to fuzzy match being too slow
 QUOTE_ALLOWED_ERROR_PERCENT = 0.05
 QA_TIMEOUT = int(os.environ.get("QA_TIMEOUT") or "60")  # 60 seconds
+
+# Retry configuration for transient LLM failures (rate limits, connection errors)
+LLM_RETRY_MAX_ATTEMPTS = int(os.environ.get("LLM_RETRY_MAX_ATTEMPTS") or "3")
+LLM_RETRY_BASE_DELAY_SECONDS = float(
+    os.environ.get("LLM_RETRY_BASE_DELAY_SECONDS") or "1"
+)
+LLM_RETRY_MAX_DELAY_SECONDS = float(
+    os.environ.get("LLM_RETRY_MAX_DELAY_SECONDS") or "30"
+)
 # Weighting factor between Vector and Keyword Search, 1 for completely vector search
 HYBRID_ALPHA = max(0, min(1, float(os.environ.get("HYBRID_ALPHA") or 0.5)))
 HYBRID_ALPHA_KEYWORD = max(

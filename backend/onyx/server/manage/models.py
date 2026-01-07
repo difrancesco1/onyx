@@ -464,3 +464,59 @@ class AllVersions(BaseModel):
     stable: ContainerVersions
     dev: ContainerVersions
     migration: ContainerVersions
+
+
+"""
+Chat Analytics Models
+"""
+
+
+class PersonaUsageStat(BaseModel):
+    """Usage statistics for a single persona/assistant."""
+
+    persona_id: int
+    persona_name: str | None
+    session_count: int
+
+
+class PeriodComparison(BaseModel):
+    """Comparison metrics against the previous period."""
+
+    period_start: datetime
+    period_end: datetime
+    total_sessions: int
+    total_messages: int
+    total_tokens: int
+    positive_feedback: int
+    negative_feedback: int
+
+    # Percentage changes compared to current period (None if previous was 0)
+    sessions_change_pct: float | None
+    messages_change_pct: float | None
+    tokens_change_pct: float | None
+    feedback_score_change_pct: float | None
+
+
+class ChatAnalyticsResponse(BaseModel):
+    """Aggregate chat analytics for a time period with comparison to previous period."""
+
+    # Current period boundaries
+    period_start: datetime
+    period_end: datetime
+
+    # Current period stats
+    total_sessions: int
+    total_messages: int
+    total_tokens: int
+    positive_feedback: int
+    negative_feedback: int
+    feedback_score: float | None  # positive / total, None if no feedback
+
+    # Breakdown by date (ISO date string -> message count)
+    messages_by_date: dict[str, int]
+
+    # Top personas by session count
+    top_personas: list[PersonaUsageStat]
+
+    # Comparison to previous equivalent period
+    comparison: PeriodComparison | None

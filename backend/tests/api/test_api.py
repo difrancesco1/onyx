@@ -172,3 +172,94 @@ def test_versions_endpoint(client: TestClient) -> None:
             assert (
                 field_value.strip() != ""
             ), f"{config_name}.{field_name} should not be empty"
+
+
+@pytest.mark.skip(
+    reason="requires admin authentication and database setup"
+)
+def test_chat_analytics_endpoint(client: TestClient) -> None:
+    """Test that /manage/admin/chat-analytics endpoint returns valid analytics data"""
+    response = client.get("/manage/admin/chat-analytics?days=30")
+    assert response.status_code == 200
+
+    data = response.json()
+
+    # Verify top-level structure - current period stats
+    assert "period_start" in data
+    assert "period_end" in data
+    assert "total_sessions" in data
+    assert "total_messages" in data
+    assert "total_tokens" in data
+    assert "positive_feedback" in data
+    assert "negative_feedback" in data
+    assert "feedback_score" in data
+    assert "messages_by_date" in data
+    assert "top_personas" in data
+    assert "comparison" in data
+
+    # Verify types
+    assert isinstance(data["total_sessions"], int)
+    assert isinstance(data["total_messages"], int)
+    assert isinstance(data["total_tokens"], int)
+    assert isinstance(data["positive_feedback"], int)
+    assert isinstance(data["negative_feedback"], int)
+    assert data["feedback_score"] is None or isinstance(data["feedback_score"], float)
+    assert isinstance(data["messages_by_date"], dict)
+    assert isinstance(data["top_personas"], list)
+
+    # Verify comparison structure
+    comparison = data["comparison"]
+    if comparison is not None:
+        assert "period_start" in comparison
+        assert "period_end" in comparison
+        assert "total_sessions" in comparison
+        assert "total_messages" in comparison
+        assert "total_tokens" in comparison
+        assert "sessions_change_pct" in comparison
+        assert "messages_change_pct" in comparison
+        assert "tokens_change_pct" in comparison
+        assert "feedback_score_change_pct" in comparison
+
+    # Verify top_personas structure
+    for persona in data["top_personas"]:
+        assert "persona_id" in persona
+        assert "persona_name" in persona
+        assert "session_count" in persona
+        assert isinstance(persona["persona_id"], int)
+        assert isinstance(persona["session_count"], int)
+
+
+@pytest.mark.skip(
+    reason="requires admin authentication and database setup"
+)
+def test_chat_analytics_endpoint_with_different_days(client: TestClient) -> None:
+    """Test that /manage/admin/chat-analytics works with different day parameters"""
+    # Test with minimum days
+    response = client.get("/manage/admin/chat-analytics?days=1")
+    assert response.status_code == 200
+
+    # Test with maximum days
+    response = client.get("/manage/admin/chat-analytics?days=365")
+    assert response.status_code == 200
+
+    # Test with default (no days parameter)
+    response = client.get("/manage/admin/chat-analytics")
+    assert response.status_code == 200
+
+
+@pytest.mark.skip(
+    reason="requires admin authentication and database setup"
+)
+def test_chat_analytics_endpoint_invalid_days(client: TestClient) -> None:
+    """Test that /manage/admin/chat-analytics rejects invalid day parameters"""
+    # Test with days = 0 (should fail validation)
+    response = client.get("/manage/admin/chat-analytics?days=0")
+    assert response.status_code == 422  # Validation error
+
+    # Test with days > 365 (should fail validation)
+    response = client.get("/manage/admin/chat-analytics?days=400")
+    assert response.status_code == 422  # Validation error
+
+    # Test with negative days
+    response = client.get("/manage/admin/chat-analytics?days=-1")
+    assert response.status_code == 422  # Validation error

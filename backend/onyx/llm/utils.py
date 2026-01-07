@@ -35,6 +35,22 @@ if TYPE_CHECKING:
 
 logger = setup_logger()
 
+
+def _build_llm_transient_exceptions() -> tuple[type[Exception], ...]:
+    """LiteLLM exception types that are transient and should be retried."""
+    from litellm.exceptions import (
+        APIConnectionError,
+        APIError,
+        RateLimitError,
+        ServiceUnavailableError,
+        Timeout,
+    )
+
+    return (RateLimitError, Timeout, APIConnectionError, ServiceUnavailableError, APIError)
+
+
+LLM_TRANSIENT_EXCEPTIONS = _build_llm_transient_exceptions()
+
 MAX_CONTEXT_TOKENS = 100
 ONE_MILLION = 1_000_000
 CHUNKS_PER_DOC_ESTIMATE = 5
