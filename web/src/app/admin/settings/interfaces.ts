@@ -42,9 +42,10 @@ export interface Settings {
 }
 
 export enum NotificationType {
+  REINDEX = "reindex_needed",
   PERSONA_SHARED = "persona_shared",
-  REINDEX = "reindex",
   TRIAL_ENDS_TWO_DAYS = "two_day_trial_ending",
+  RELEASE_NOTES = "release_notes",
 }
 
 export interface Notification {

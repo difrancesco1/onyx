@@ -27,6 +27,7 @@ import {
   SvgBell,
   SvgExternalLink,
   SvgLogOut,
+  SvgSparkle,
   SvgUser,
   SvgNotificationBubble,
 } from "@opal/icons";
@@ -113,6 +114,15 @@ function SettingsPopover({
             }`}
           </LineItem>,
           <LineItem
+            key="release-notes"
+            icon={SvgSparkle}
+            onClick={() => {
+              router.push("/chat/release-notes");
+            }}
+          >
+            Release Notes
+          </LineItem>,
+          <LineItem
             key="help-faq"
             icon={SvgExternalLink}
             onClick={() => window.open("https://docs.onyx.app", "_blank")}
@@ -147,6 +157,8 @@ export default function Settings({ folded }: SettingsProps) {
   const { user } = useUser();
   const userSettingsModal = useCreateModal();
 
+  // Trigger check for new release notes on mount - backend creates notifications if needed
+  useSWR("/api/release-notes/has-new", errorHandlingFetcher);
   const { data: notifications } = useSWR<Notification[]>(
     "/api/notifications",
     errorHandlingFetcher
