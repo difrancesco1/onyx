@@ -51,7 +51,7 @@ Remember to provide inline citations in the format [1], [2], [3], etc. based on 
 Do not acknowledge this hint in your response.
 """.strip()
 
-LAST_CYCLE_CITATION_REMINDER = """
+LAST_CYCLE_ANSWER_REMINDER = """
 You are on your last cycle and no longer have any tool calls available. You must answer the query now to the best of your ability.
 """.strip()
 

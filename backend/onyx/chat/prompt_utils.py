@@ -10,7 +10,7 @@ from onyx.file_store.models import FileDescriptor
 from onyx.prompts.chat_prompts import CITATION_REMINDER
 from onyx.prompts.chat_prompts import CODE_BLOCK_MARKDOWN
 from onyx.prompts.chat_prompts import DEFAULT_SYSTEM_PROMPT
-from onyx.prompts.chat_prompts import LAST_CYCLE_CITATION_REMINDER
+from onyx.prompts.chat_prompts import LAST_CYCLE_ANSWER_REMINDER
 from onyx.prompts.chat_prompts import REQUIRE_CITATION_GUIDANCE
 from onyx.prompts.chat_prompts import USER_INFO_HEADER
 from onyx.prompts.prompt_utils import get_company_context
@@ -23,6 +23,7 @@ from onyx.prompts.tool_prompts import PYTHON_TOOL_GUIDANCE
 from onyx.prompts.tool_prompts import TOOL_DESCRIPTION_SEARCH_GUIDANCE
 from onyx.prompts.tool_prompts import TOOL_SECTION_HEADER
 from onyx.prompts.tool_prompts import WEB_SEARCH_GUIDANCE
+from onyx.prompts.tool_prompts import WEB_SEARCH_SITE_DISABLED_GUIDANCE
 from onyx.tools.interface import Tool
 from onyx.tools.tool_implementations.images.image_generation_tool import (
     ImageGenerationTool,
@@ -120,7 +121,7 @@ def build_reminder_message(
 ) -> str | None:
     reminder = reminder_text.strip() if reminder_text else ""
     if is_last_cycle:
-        reminder += "\n\n" + LAST_CYCLE_CITATION_REMINDER
+        reminder += "\n\n" + LAST_CYCLE_ANSWER_REMINDER
     if include_citation_reminder:
         reminder += "\n\n" + CITATION_REMINDER
     reminder = reminder.strip()
@@ -173,7 +174,9 @@ def build_system_prompt(
             TOOL_SECTION_HEADER
             + TOOL_DESCRIPTION_SEARCH_GUIDANCE
             + INTERNAL_SEARCH_GUIDANCE
-            + WEB_SEARCH_GUIDANCE
+            + WEB_SEARCH_GUIDANCE.format(
+                site_colon_disabled=WEB_SEARCH_SITE_DISABLED_GUIDANCE
+            )
             + OPEN_URLS_GUIDANCE
             + GENERATE_IMAGE_GUIDANCE
             + PYTHON_TOOL_GUIDANCE
