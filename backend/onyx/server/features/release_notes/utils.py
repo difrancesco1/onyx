@@ -125,7 +125,12 @@ def refresh_release_notes(force: bool = False) -> ReleaseNotesResponse:
             cached = get_cached_release_notes()
             if cached:
                 return cached
-            # Fallthrough to fetch if cache is somehow empty
+            # Cache is unexpectedly empty after 304, force a full re-fetch
+            # (304 responses have no body, so we can't process them)
+            logger.warning(
+                "Received 304 Not Modified but cache is empty. Forcing full re-fetch."
+            )
+            return refresh_release_notes(force=True)
 
         response.raise_for_status()
         raw_content = response.text
