@@ -33,7 +33,7 @@ async function Page() {
       <StandardAnswerCreationForm
         standardAnswerCategories={standardAnswerCategories}
       />
-    </div>
+    </>
   );
 }
 

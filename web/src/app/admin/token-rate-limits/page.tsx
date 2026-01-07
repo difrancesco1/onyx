@@ -228,6 +228,6 @@ export default function Page() {
     <>
       <AdminPageTitle title="Token Rate Limits" icon={SvgShield} />
       <Main />
-    </div>
+    </>
   );
 }

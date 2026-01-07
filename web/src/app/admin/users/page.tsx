@@ -378,7 +378,7 @@ const Page = () => {
     <>
       <AdminPageTitle title="Manage Users" icon={SvgUser} />
       <SearchableTables />
-    </div>
+    </>
   );
 };
 

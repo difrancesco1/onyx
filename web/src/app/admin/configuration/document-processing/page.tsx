@@ -155,6 +155,6 @@ export default function Page() {
         icon={<DocumentIcon2 size={32} className="my-auto" />}
       />
       <Main />
-    </div>
+    </>
   );
 }

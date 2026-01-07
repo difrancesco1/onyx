@@ -106,6 +106,6 @@ export default function Page(props: {
       <BackButton />
 
       <Main documentSetId={documentSetId} />
-    </div>
+    </>
   );
 }

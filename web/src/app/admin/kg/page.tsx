@@ -341,6 +341,6 @@ export default function Page() {
         icon={<BrainIcon size={32} className="my-auto" />}
       />
       <Main />
-    </div>
+    </>
   );
 }

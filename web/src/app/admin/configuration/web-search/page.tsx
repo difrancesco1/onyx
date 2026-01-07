@@ -173,10 +173,10 @@ export default function Page() {
       initialConfigValue:
         providerType === "firecrawl"
           ? getSingleContentConfigFieldValueForForm(
-            providerType,
-            provider,
-            defaultFirecrawlBaseUrl
-          )
+              providerType,
+              provider,
+              defaultFirecrawlBaseUrl
+            )
           : "",
     });
   };
@@ -248,7 +248,7 @@ export default function Page() {
     );
   const contentProviderLabel = selectedContentProviderType
     ? CONTENT_PROVIDER_DETAILS[selectedContentProviderType]?.label ||
-    selectedContentProviderType
+      selectedContentProviderType
     : "";
   const contentProviderValues = useMemo(
     () => ({
@@ -360,11 +360,11 @@ export default function Page() {
 
     const detail =
       (searchProvidersError instanceof FetchError &&
-        typeof searchProvidersError.info?.detail === "string"
+      typeof searchProvidersError.info?.detail === "string"
         ? searchProvidersError.info.detail
         : undefined) ||
       (contentProvidersError instanceof FetchError &&
-        typeof contentProvidersError.info?.detail === "string"
+      typeof contentProvidersError.info?.detail === "string"
         ? contentProvidersError.info.detail
         : undefined);
 
@@ -675,7 +675,7 @@ export default function Page() {
 
     const providerName = selectedContentProviderType
       ? CONTENT_PROVIDER_DETAILS[selectedContentProviderType]?.label ||
-      selectedContentProviderType
+        selectedContentProviderType
       : "";
 
     return selectedContentProviderType === "firecrawl" ? (
@@ -847,9 +847,9 @@ export default function Page() {
                         icon: "arrow" as const,
                         onClick: canOpenModal
                           ? () => {
-                            openSearchModal(providerType, provider);
-                            setActivationError(null);
-                          }
+                              openSearchModal(providerType, provider);
+                              setActivationError(null);
+                            }
                           : undefined,
                       };
                     }
@@ -861,8 +861,8 @@ export default function Page() {
                         icon: "check" as const,
                         onClick: providerId
                           ? () => {
-                            void handleDeactivateSearchProvider(providerId);
-                          }
+                              void handleDeactivateSearchProvider(providerId);
+                            }
                           : undefined,
                       };
                     }
@@ -873,8 +873,8 @@ export default function Page() {
                       icon: "arrow-circle" as const,
                       onClick: providerId
                         ? () => {
-                          void handleActivateSearchProvider(providerId);
-                        }
+                            void handleActivateSearchProvider(providerId);
+                          }
                         : undefined,
                     };
                   })();
@@ -902,7 +902,7 @@ export default function Page() {
                           ? "border-action-link-05"
                           : "border-border-01",
                         isCardClickable &&
-                        "cursor-pointer hover:bg-background-tint-01 transition-colors"
+                          "cursor-pointer hover:bg-background-tint-01 transition-colors"
                       )}
                     >
                       <div className="flex flex-1 items-start gap-1 px-2 py-1">
@@ -1061,8 +1061,8 @@ export default function Page() {
                     disabled: !canActivate,
                     onClick: canActivate
                       ? () => {
-                        void handleActivateContentProvider(provider);
-                      }
+                          void handleActivateContentProvider(provider);
+                        }
                       : undefined,
                   };
                 })();
@@ -1095,7 +1095,7 @@ export default function Page() {
                         ? "border-action-link-05"
                         : "border-border-01",
                       isContentCardClickable &&
-                      "cursor-pointer hover:bg-background-tint-01 transition-colors"
+                        "cursor-pointer hover:bg-background-tint-01 transition-colors"
                     )}
                   >
                     <div className="flex flex-1 items-start gap-1 px-2 py-1">
@@ -1203,8 +1203,8 @@ export default function Page() {
         description={
           selectedProviderType
             ? SEARCH_PROVIDER_DETAILS[selectedProviderType]?.helper ??
-            SEARCH_PROVIDER_DETAILS[selectedProviderType]?.subtitle ??
-            ""
+              SEARCH_PROVIDER_DETAILS[selectedProviderType]?.subtitle ??
+              ""
             : ""
         }
         apiKeyValue={searchModal.apiKeyValue}
@@ -1214,48 +1214,48 @@ export default function Page() {
         optionalField={
           selectedProviderType === "google_pse"
             ? {
-              label: "Search Engine ID",
-              value: searchModal.configValue,
-              onChange: (value) =>
-                dispatchSearchModal({ type: "SET_CONFIG_VALUE", value }),
-              placeholder: "Enter search engine ID",
-              description: (
-                <>
-                  Paste your{" "}
-                  <a
-                    href="https://programmablesearchengine.google.com/controlpanel/all"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline"
-                  >
-                    search engine ID
-                  </a>{" "}
-                  you want to use for web search.
-                </>
-              ),
-            }
-            : selectedProviderType === "searxng"
-              ? {
-                label: "SearXNG Base URL",
+                label: "Search Engine ID",
                 value: searchModal.configValue,
                 onChange: (value) =>
                   dispatchSearchModal({ type: "SET_CONFIG_VALUE", value }),
-                placeholder: "https://your-searxng-instance.com",
+                placeholder: "Enter search engine ID",
                 description: (
                   <>
-                    Paste the base URL of your{" "}
+                    Paste your{" "}
                     <a
-                      href="https://docs.searxng.org/admin/installation.html"
+                      href="https://programmablesearchengine.google.com/controlpanel/all"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="underline"
                     >
-                      private SearXNG instance
-                    </a>
-                    .
+                      search engine ID
+                    </a>{" "}
+                    you want to use for web search.
                   </>
                 ),
               }
+            : selectedProviderType === "searxng"
+              ? {
+                  label: "SearXNG Base URL",
+                  value: searchModal.configValue,
+                  onChange: (value) =>
+                    dispatchSearchModal({ type: "SET_CONFIG_VALUE", value }),
+                  placeholder: "https://your-searxng-instance.com",
+                  description: (
+                    <>
+                      Paste the base URL of your{" "}
+                      <a
+                        href="https://docs.searxng.org/admin/installation.html"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline"
+                      >
+                        private SearXNG instance
+                      </a>
+                      .
+                    </>
+                  ),
+                }
               : undefined
         }
         helperMessage={
@@ -1287,7 +1287,7 @@ export default function Page() {
           searchModal.message?.kind === "error"
             ? "text-status-error-05"
             : searchModal.phase === "validating" ||
-              searchModal.phase === "saving"
+                searchModal.phase === "saving"
               ? "text-text-03"
               : "text-text-03"
         }
@@ -1314,8 +1314,9 @@ export default function Page() {
           logoSrc: selectedContentProviderType
             ? CONTENT_PROVIDER_DETAILS[selectedContentProviderType]?.logoSrc
             : undefined,
-          alt: `${contentProviderLabel || selectedContentProviderType || "provider"
-            } logo`,
+          alt: `${
+            contentProviderLabel || selectedContentProviderType || "provider"
+          } logo`,
           fallback:
             selectedContentProviderType === "onyx_web_crawler" ? (
               <SvgOnyxLogo width={24} height={24} className="text-text-05" />
@@ -1326,9 +1327,9 @@ export default function Page() {
         description={
           selectedContentProviderType
             ? CONTENT_PROVIDER_DETAILS[selectedContentProviderType]
-              ?.description ||
-            CONTENT_PROVIDER_DETAILS[selectedContentProviderType]?.subtitle ||
-            `Provide credentials for ${contentProviderLabel} to enable crawling.`
+                ?.description ||
+              CONTENT_PROVIDER_DETAILS[selectedContentProviderType]?.subtitle ||
+              `Provide credentials for ${contentProviderLabel} to enable crawling.`
             : ""
         }
         apiKeyValue={contentModal.apiKeyValue}
@@ -1338,14 +1339,14 @@ export default function Page() {
         optionalField={
           selectedContentProviderType === "firecrawl"
             ? {
-              label: "API Base URL",
-              value: contentModal.configValue,
-              onChange: (value) =>
-                dispatchContentModal({ type: "SET_CONFIG_VALUE", value }),
-              placeholder: "https://",
-              description: "Your Firecrawl API base URL.",
-              showFirst: true,
-            }
+                label: "API Base URL",
+                value: contentModal.configValue,
+                onChange: (value) =>
+                  dispatchContentModal({ type: "SET_CONFIG_VALUE", value }),
+                placeholder: "https://",
+                description: "Your Firecrawl API base URL.",
+                showFirst: true,
+              }
             : undefined
         }
         helperMessage={getContentProviderHelperMessage()}

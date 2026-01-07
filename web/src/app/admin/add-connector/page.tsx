@@ -251,9 +251,9 @@ export default function Page() {
           const existingFederatedConnector =
             firstSource.federated && federatedConnectors
               ? federatedConnectors.find(
-                (connector) =>
-                  connector.source === `federated_${firstSource.internalName}`
-              )
+                  (connector) =>
+                    connector.source === `federated_${firstSource.internalName}`
+                )
               : null;
 
           const url = existingFederatedConnector

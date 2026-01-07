@@ -100,6 +100,6 @@ export default function Page({
   return (
     <>
       <SlackBotEditPage params={params} />
-    </div>
+    </>
   );
 }

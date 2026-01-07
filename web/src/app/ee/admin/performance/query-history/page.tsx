@@ -9,6 +9,6 @@ export default function QueryHistoryPage() {
       <AdminPageTitle title="Query History" icon={SvgServer} />
 
       <QueryHistoryTable />
-    </div>
+    </>
   );
 }

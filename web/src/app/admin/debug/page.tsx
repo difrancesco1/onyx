@@ -119,7 +119,7 @@ const Page = () => {
     <>
       <AdminPageTitle icon={<FiDownload size={32} />} title="Debug Logs" />
       <Main />
-    </div>
+    </>
   );
 };
 

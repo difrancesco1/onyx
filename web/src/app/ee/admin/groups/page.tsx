@@ -85,7 +85,7 @@ const Page = () => {
       <AdminPageTitle title="Manage User Groups" icon={SvgUsers} />
 
       <Main />
-    </div>
+    </>
   );
 };
 

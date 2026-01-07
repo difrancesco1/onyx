@@ -435,7 +435,7 @@ const Page = () => {
         title="Standard Answers"
       />
       <Main />
-    </div>
+    </>
   );
 };
 

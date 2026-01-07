@@ -79,7 +79,7 @@ async function Page(props: { params: Promise<{ id: string }> }) {
         standardAnswerCategories={standardAnswerCategories}
         existingStandardAnswer={standardAnswer}
       />
-    </div>
+    </>
   );
 }
 
