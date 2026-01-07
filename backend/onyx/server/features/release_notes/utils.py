@@ -70,11 +70,13 @@ def get_cached_release_notes() -> ReleaseNotesResponse | None:
             return None
 
         # Decode bytes to strings
-        content_str = content.decode("utf-8") if isinstance(content, bytes) else content
-        fetched_at_decoded = (
+        content_str: str = (
+            content.decode("utf-8") if isinstance(content, bytes) else str(content)
+        )
+        fetched_at_decoded: str = (
             fetched_at_str.decode("utf-8")
             if isinstance(fetched_at_str, bytes)
-            else fetched_at_str
+            else str(fetched_at_str)
         )
 
         # Get optional latest_version
@@ -84,7 +86,7 @@ def get_cached_release_notes() -> ReleaseNotesResponse | None:
             latest_version = (
                 latest_version_bytes.decode("utf-8")
                 if isinstance(latest_version_bytes, bytes)
-                else latest_version_bytes
+                else str(latest_version_bytes)
             )
 
         logger.debug("Found cached release notes.")
@@ -165,7 +167,7 @@ def _get_cached_etag() -> str | None:
     try:
         etag = redis_client.get(REDIS_KEY_ETAG)
         if etag:
-            return etag.decode("utf-8") if isinstance(etag, bytes) else etag
+            return etag.decode("utf-8") if isinstance(etag, bytes) else str(etag)
         return None
     except Exception as e:
         logger.error(f"Failed to get cached etag from Redis: {e}")
@@ -214,6 +216,9 @@ def _update_fetched_at() -> None:
 # ============================================================================
 # MDX Parsing Utilities
 # ============================================================================
+
+# TODO (whuang): Instead of parsing MDX to markdown, we should parse to JSON
+# then build standard/refreshed components from the data instead of using ReactMarkdown
 
 
 def _parse_mdx_to_markdown(mdx_content: str) -> str:

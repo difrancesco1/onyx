@@ -8,7 +8,6 @@ import Button from "@/refresh-components/buttons/Button";
 import { errorHandlingFetcher } from "@/lib/fetcher";
 import MinimalMarkdown from "@/components/chat/MinimalMarkdown";
 import { SvgRefreshCw, SvgExternalLink, SvgBookOpen } from "@opal/icons";
-import { cn } from "@/lib/utils";
 import { usePopup } from "@/components/admin/connectors/Popup";
 
 // Memoized outside component to prevent re-renders causing image refetch
