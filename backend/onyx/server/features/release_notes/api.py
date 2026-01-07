@@ -13,16 +13,16 @@ from onyx.configs.constants import NotificationType
 from onyx.db.engine.sql_engine import get_session
 from onyx.db.models import Notification
 from onyx.db.models import User
-from onyx.server.features.release_notes.constants import AUTO_REFRESH_THRESHOLD_SECONDS
-from onyx.server.features.release_notes.constants import REFRESH_COOLDOWN_SECONDS
+from onyx.db.release_notes import check_has_new_release_notes
+from onyx.db.release_notes import create_release_notes_notification
+from onyx.db.release_notes import mark_release_notes_viewed
 from onyx.server.features.release_notes.models import HasNewResponse
 from onyx.server.features.release_notes.models import ReleaseNotesRefreshResponse
 from onyx.server.features.release_notes.models import ReleaseNotesResponse
-from onyx.server.features.release_notes.service import check_has_new_release_notes
-from onyx.server.features.release_notes.service import create_release_notes_notification
-from onyx.server.features.release_notes.service import get_cached_release_notes
-from onyx.server.features.release_notes.service import mark_release_notes_viewed
-from onyx.server.features.release_notes.service import refresh_release_notes
+from onyx.server.features.release_notes.utils import AUTO_REFRESH_THRESHOLD_SECONDS
+from onyx.server.features.release_notes.utils import get_cached_release_notes
+from onyx.server.features.release_notes.utils import REFRESH_COOLDOWN_SECONDS
+from onyx.server.features.release_notes.utils import refresh_release_notes
 from onyx.utils.logger import setup_logger
 
 logger = setup_logger()
