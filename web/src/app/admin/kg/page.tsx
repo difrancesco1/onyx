@@ -335,7 +335,7 @@ export default function Page() {
   }
 
   return (
-    <div className="container">
+    <>
       <AdminPageTitle
         title="Knowledge Graph"
         icon={<BrainIcon size={32} className="my-auto" />}
