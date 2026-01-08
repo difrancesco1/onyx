@@ -110,6 +110,10 @@ class StreamingError(BaseModel):
     )
     is_retryable: bool = True  # Hint to frontend if retry might help
     details: dict | None = None  # Additional context (tool name, model name, etc.)
+    # Partial state info for recovery
+    partial_answer: str | None = None  # Any partial response text before failure
+    completed_tool_calls: int = 0  # Count of completed tool calls
+    has_partial_state: bool = False  # Indicates resumable state was saved
 
 
 class OnyxAnswer(BaseModel):

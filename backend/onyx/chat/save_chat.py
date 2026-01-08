@@ -326,3 +326,154 @@ def save_chat_turn(
 
     # Finally save the messages, tool calls, and docs
     db_session.commit()
+
+
+def save_partial_chat_turn(
+    partial_answer: str | None,
+    reasoning_tokens: str | None,
+    tool_calls: list[ToolCallInfo],
+    citation_docs_info: list[CitationDocInfo],
+    db_session: Session,
+    assistant_message: ChatMessage,
+    error_message: str,
+) -> None:
+    """
+    Save partial progress when an LLM provider fails mid-conversation.
+
+    This saves any completed tool calls and partial answer text so that
+    on retry, the user doesn't lose all progress. The message is marked
+    with error_state='partial' to indicate it has resumable state.
+
+    Args:
+        partial_answer: Any partial response text before failure (can be None)
+        reasoning_tokens: Optional reasoning tokens generated before failure
+        tool_calls: List of completed tool call information
+        citation_docs_info: List of citation document information
+        db_session: Database session for persistence
+        assistant_message: The ChatMessage object to populate
+        error_message: The error message to store
+    """
+    # Only save if we have something meaningful to preserve
+    has_partial_state = bool(partial_answer) or bool(tool_calls) or bool(reasoning_tokens)
+
+    if not has_partial_state:
+        # Nothing to save, just mark as error
+        assistant_message.error = error_message
+        assistant_message.message = ""
+        assistant_message.token_count = 0
+        db_session.commit()
+        return
+
+    # Set the partial answer or empty string
+    message_text = partial_answer or ""
+    assistant_message.message = message_text
+    assistant_message.reasoning_tokens = reasoning_tokens
+    assistant_message.error = error_message
+    assistant_message.error_state = "partial"
+
+    # Calculate token count
+    default_tokenizer = get_tokenizer(None, None)
+    if message_text:
+        assistant_message.token_count = len(default_tokenizer.encode(message_text))
+    else:
+        assistant_message.token_count = 0
+
+    # Save tool calls and search docs using the same logic as save_chat_turn
+    search_doc_key_to_id: dict[tuple[str, int, tuple[str, ...]], int] = {}
+    tool_call_to_search_doc_ids: dict[str, list[int]] = {}
+
+    # Process tool calls and their search docs
+    for tool_call_info in tool_calls:
+        if tool_call_info.search_docs:
+            search_doc_ids_for_tool: list[int] = []
+            for search_doc_py in tool_call_info.search_docs:
+                search_doc_key = _create_search_doc_key(search_doc_py)
+
+                if search_doc_key in search_doc_key_to_id:
+                    search_doc_ids_for_tool.append(search_doc_key_to_id[search_doc_key])
+                else:
+                    db_search_doc = create_db_search_doc(
+                        server_search_doc=search_doc_py,
+                        db_session=db_session,
+                        commit=False,
+                    )
+                    search_doc_key_to_id[search_doc_key] = db_search_doc.id
+                    search_doc_ids_for_tool.append(db_search_doc.id)
+
+            tool_call_to_search_doc_ids[tool_call_info.tool_call_id] = list(
+                set(search_doc_ids_for_tool)
+            )
+
+    # Collect all unique SearchDoc IDs to link to ChatMessage
+    all_search_doc_ids_set: set[int] = set()
+    for search_doc_ids in tool_call_to_search_doc_ids.values():
+        all_search_doc_ids_set.update(search_doc_ids)
+
+    # Build citation mapping
+    citation_number_to_search_doc_id: dict[int, int] = {}
+
+    for citation_doc_info in citation_docs_info:
+        search_doc_py = citation_doc_info.search_doc
+        search_doc_key = _create_search_doc_key(search_doc_py)
+
+        if search_doc_key in search_doc_key_to_id:
+            db_search_doc_id = search_doc_key_to_id[search_doc_key]
+        else:
+            is_project_file = search_doc_py.source_type == DocumentSource.FILE
+
+            if is_project_file:
+                logger.info(
+                    f"Project file citation {search_doc_py.document_id} not in tool calls, creating it"
+                )
+            else:
+                logger.warning(
+                    f"Citation doc {search_doc_py.document_id} not found in tool call search_docs, creating it"
+                )
+
+            db_search_doc = create_db_search_doc(
+                server_search_doc=search_doc_py,
+                db_session=db_session,
+                commit=False,
+            )
+            db_search_doc_id = db_search_doc.id
+            search_doc_key_to_id[search_doc_key] = db_search_doc_id
+
+            if is_project_file:
+                all_search_doc_ids_set.add(db_search_doc_id)
+
+        if citation_doc_info.citation_number is not None:
+            citation_number_to_search_doc_id[citation_doc_info.citation_number] = (
+                db_search_doc_id
+            )
+
+    # Link SearchDocs to ChatMessage
+    final_search_doc_ids: list[int] = list(all_search_doc_ids_set)
+    if final_search_doc_ids:
+        add_search_docs_to_chat_message(
+            chat_message_id=assistant_message.id,
+            search_doc_ids=final_search_doc_ids,
+            db_session=db_session,
+        )
+
+    # Create ToolCall entries
+    _create_and_link_tool_calls(
+        tool_calls=tool_calls,
+        assistant_message=assistant_message,
+        db_session=db_session,
+        default_tokenizer=default_tokenizer,
+        tool_call_to_search_doc_ids=tool_call_to_search_doc_ids,
+    )
+
+    # Build citations mapping
+    citations: dict[int, int] = {}
+    for citation_doc_info in citation_docs_info:
+        if citation_doc_info.citation_number is not None:
+            search_doc_id = citation_number_to_search_doc_id.get(
+                citation_doc_info.citation_number
+            )
+            if search_doc_id is not None:
+                citations[citation_doc_info.citation_number] = search_doc_id
+
+    assistant_message.citations = citations if citations else None
+
+    db_session.commit()

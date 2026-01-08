@@ -293,6 +293,11 @@ const ChatUI = React.memo(
                           isRetryable={message.isRetryable ?? true}
                           details={message.errorDetails || undefined}
                           stackTrace={message.stackTrace || undefined}
+                          partialAnswer={message.partialAnswer || undefined}
+                          completedToolCallCount={
+                            message.completedToolCallCount || undefined
+                          }
+                          hasPartialState={message.hasPartialState || undefined}
                         />
                       </div>
                     );
@@ -352,6 +357,16 @@ const ChatUI = React.memo(
                     }
                     stackTrace={
                       messages[messages.length - 1]?.stackTrace || undefined
+                    }
+                    partialAnswer={
+                      messages[messages.length - 1]?.partialAnswer || undefined
+                    }
+                    completedToolCallCount={
+                      messages[messages.length - 1]?.completedToolCallCount ||
+                      undefined
+                    }
+                    hasPartialState={
+                      messages[messages.length - 1]?.hasPartialState || undefined
                     }
                   />
                 </div>
