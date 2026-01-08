@@ -129,6 +129,79 @@ def _unwrap_nested_exception(error: Exception) -> Exception:
     return current
 
 
+def extract_retry_after_seconds(error: Exception) -> float | None:
+    """Extract retry-after time from rate limit or service unavailable errors.
+
+    Many LLM providers include retry-after hints in their error responses.
+    This function attempts to extract that information to provide better
+    retry guidance to users.
+
+    Returns:
+        Number of seconds to wait before retrying, or None if not available
+    """
+    core_exception = _unwrap_nested_exception(error)
+    error_str = str(core_exception).lower()
+
+    # Try to extract from headers if available (e.g., OpenAI includes Retry-After header)
+    if hasattr(core_exception, "headers"):
+        headers = getattr(core_exception, "headers", {})
+        if isinstance(headers, dict):
+            retry_after = headers.get("retry-after") or headers.get("Retry-After")
+            if retry_after:
+                try:
+                    return float(retry_after)
+                except (ValueError, TypeError):
+                    pass
+
+    # Try to extract from response if available
+    if hasattr(core_exception, "response"):
+        response = getattr(core_exception, "response", None)
+        if response and hasattr(response, "headers"):
+            retry_after = response.headers.get("retry-after") or response.headers.get(
+                "Retry-After"
+            )
+            if retry_after:
+                try:
+                    return float(retry_after)
+                except (ValueError, TypeError):
+                    pass
+
+    # Try to extract from error message patterns
+    # Pattern: "try again in X seconds" or "retry after X seconds"
+    patterns = [
+        r"try again in (\d+(?:\.\d+)?)\s*(?:second|sec|s)",
+        r"retry after (\d+(?:\.\d+)?)\s*(?:second|sec|s)",
+        r"wait (\d+(?:\.\d+)?)\s*(?:second|sec|s)",
+        r"(\d+(?:\.\d+)?)\s*(?:second|sec|s)\s*(?:until|before)",
+        r"rate.*limit.*(\d+(?:\.\d+)?)\s*(?:second|sec|s)",
+    ]
+
+    for pattern in patterns:
+        match = re.search(pattern, error_str)
+        if match:
+            try:
+                return float(match.group(1))
+            except (ValueError, TypeError):
+                pass
+
+    # Pattern: "X minutes" -> convert to seconds
+    minute_patterns = [
+        r"try again in (\d+(?:\.\d+)?)\s*(?:minute|min|m)",
+        r"retry after (\d+(?:\.\d+)?)\s*(?:minute|min|m)",
+        r"wait (\d+(?:\.\d+)?)\s*(?:minute|min|m)",
+    ]
+
+    for pattern in minute_patterns:
+        match = re.search(pattern, error_str)
+        if match:
+            try:
+                return float(match.group(1)) * 60
+            except (ValueError, TypeError):
+                pass
+
+    return None
+
+
 def litellm_exception_to_error_msg(
     e: Exception,
     llm: LLM,

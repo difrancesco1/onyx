@@ -28,6 +28,7 @@ from onyx.chat.models import ExtractedProjectFiles
 from onyx.chat.models import MessageResponseIDInfo
 from onyx.chat.models import ProjectFileMetadata
 from onyx.chat.models import ProjectSearchConfig
+from onyx.chat.models import RetryContext
 from onyx.chat.models import StreamingError
 from onyx.chat.models import ToolCallResponse
 from onyx.chat.prompt_utils import calculate_reserved_tokens
@@ -57,6 +58,7 @@ from onyx.llm.factory import get_llm_for_persona
 from onyx.llm.factory import get_llm_token_counter
 from onyx.llm.interfaces import LLM
 from onyx.llm.interfaces import LLMUserIdentity
+from onyx.llm.utils import extract_retry_after_seconds
 from onyx.llm.utils import litellm_exception_to_error_msg
 from onyx.onyxbot.slack.models import SlackContext
 from onyx.redis.redis_pool import get_redis_client
@@ -637,10 +639,20 @@ def handle_stream_message_objects(
         logger.exception("Failed to process chat message.")
 
         error_msg = str(e)
+        # Build retry context from accumulated state
+        retry_context_data = state_container.build_retry_context()
+        retry_context = (
+            RetryContext(**retry_context_data)
+            if retry_context_data.get("completed_tool_calls")
+            or retry_context_data.get("partial_answer")
+            else None
+        )
+
         yield StreamingError(
             error=error_msg,
             error_code="VALIDATION_ERROR",
             is_retryable=True,
+            retry_context=retry_context,
         )
         db_session.rollback()
         return
@@ -650,6 +662,27 @@ def handle_stream_message_objects(
         error_msg = str(e)
         stack_trace = traceback.format_exc()
 
+        # Extract retry-after hint for rate limit errors
+        suggested_retry_after = extract_retry_after_seconds(e)
+
+        # Build retry context from accumulated state
+        is_tool_failure = isinstance(e, ToolCallException)
+        retry_context_data = state_container.build_retry_context(
+            suggested_retry_after=suggested_retry_after,
+            failed_during_tool=is_tool_failure,
+            failed_tool_name=e.tool_name if is_tool_failure else None,
+        )
+
+        # Only include retry context if there's meaningful state to preserve
+        retry_context = (
+            RetryContext(**retry_context_data)
+            if retry_context_data.get("completed_tool_calls")
+            or retry_context_data.get("partial_answer")
+            or retry_context_data.get("partial_reasoning")
+            or suggested_retry_after is not None
+            else None
+        )
+
         if isinstance(e, ToolCallException):
             yield StreamingError(
                 error=error_msg,
@@ -657,6 +690,7 @@ def handle_stream_message_objects(
                 error_code="TOOL_CALL_FAILED",
                 is_retryable=True,
                 details={"tool_name": e.tool_name} if e.tool_name else None,
+                retry_context=retry_context,
             )
         elif llm:
             client_error_msg, error_code, is_retryable = litellm_exception_to_error_msg(
@@ -679,6 +713,7 @@ def handle_stream_message_objects(
                     "model": llm.config.model_name,
                     "provider": llm.config.model_provider,
                 },
+                retry_context=retry_context,
             )
         else:
             # LLM was never initialized - early failure
@@ -687,6 +722,7 @@ def handle_stream_message_objects(
                 stack_trace=stack_trace,
                 error_code="INIT_FAILED",
                 is_retryable=True,
+                retry_context=None,  # No context to preserve if LLM never initialized
             )
 
         db_session.rollback()

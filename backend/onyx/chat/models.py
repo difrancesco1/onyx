@@ -110,6 +110,34 @@ class StreamingError(BaseModel):
     )
     is_retryable: bool = True  # Hint to frontend if retry might help
     details: dict | None = None  # Additional context (tool name, model name, etc.)
+    # Context preservation for retry - stores what was processed before failure
+    retry_context: "RetryContext | None" = None
+
+
+class RetryContext(BaseModel):
+    """Context preserved from a failed LLM request to enable seamless retry.
+
+    When an LLM provider fails mid-conversation, this captures the state so users
+    don't lose progress. On retry, the system can skip already-completed tool calls
+    and continue from where it left off.
+    """
+
+    # Tool calls that completed successfully before the failure
+    completed_tool_calls: list[dict] = []
+    # Partial answer text that was streamed before failure
+    partial_answer: str | None = None
+    # Partial reasoning that was streamed before failure
+    partial_reasoning: str | None = None
+    # The LLM cycle number where failure occurred (0-indexed)
+    failed_at_cycle: int = 0
+    # Number of automatic retries already attempted
+    retry_count: int = 0
+    # Suggested wait time before retry (in seconds) - useful for rate limits
+    suggested_retry_after: float | None = None
+    # Whether this failure occurred during tool execution vs LLM call
+    failed_during_tool: bool = False
+    # Name of tool that was executing when failure occurred (if applicable)
+    failed_tool_name: str | None = None
 
 
 class OnyxAnswer(BaseModel):

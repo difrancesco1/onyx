@@ -91,6 +91,49 @@ class ChatStateContainer:
         with self._lock:
             return self.is_clarification
 
+    def build_retry_context(
+        self,
+        failed_at_cycle: int = 0,
+        retry_count: int = 0,
+        suggested_retry_after: float | None = None,
+        failed_during_tool: bool = False,
+        failed_tool_name: str | None = None,
+    ) -> dict:
+        """Build a retry context dict from current accumulated state.
+
+        This captures all progress made before a failure occurred, allowing
+        users to retry without losing completed work.
+
+        Returns:
+            Dictionary suitable for RetryContext model initialization
+        """
+        with self._lock:
+            # Convert tool calls to serializable format
+            completed_tool_calls = []
+            for tc in self.tool_calls:
+                completed_tool_calls.append(
+                    {
+                        "tool_name": tc.tool_name,
+                        "tool_call_id": tc.tool_call_id,
+                        "tool_id": tc.tool_id,
+                        "tool_call_arguments": tc.tool_call_arguments,
+                        "tool_call_response": tc.tool_call_response,
+                        "turn_index": tc.turn_index,
+                        "tab_index": tc.tab_index,
+                    }
+                )
+
+            return {
+                "completed_tool_calls": completed_tool_calls,
+                "partial_answer": self.answer_tokens,
+                "partial_reasoning": self.reasoning_tokens,
+                "failed_at_cycle": failed_at_cycle,
+                "retry_count": retry_count,
+                "suggested_retry_after": suggested_retry_after,
+                "failed_during_tool": failed_during_tool,
+                "failed_tool_name": failed_tool_name,
+            }
+
 
 def run_chat_loop_with_state_containers(
     func: Callable[..., None],

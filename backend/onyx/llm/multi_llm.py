@@ -1,4 +1,5 @@
 import os
+import time
 import traceback
 from collections.abc import Iterator
 from typing import Any
@@ -9,6 +10,11 @@ from typing import Union
 from langchain_core.messages import BaseMessage
 
 from onyx.configs.app_configs import MOCK_LLM_RESPONSE
+from onyx.configs.chat_configs import LLM_AUTO_RETRY_ENABLED
+from onyx.configs.chat_configs import LLM_MAX_AUTO_RETRIES
+from onyx.configs.chat_configs import LLM_RETRY_BACKOFF_FACTOR
+from onyx.configs.chat_configs import LLM_RETRY_INITIAL_DELAY
+from onyx.configs.chat_configs import LLM_RETRY_MAX_DELAY
 from onyx.configs.chat_configs import QA_TIMEOUT
 from onyx.configs.model_configs import DEFAULT_REASONING_EFFORT
 from onyx.configs.model_configs import GEN_AI_TEMPERATURE
@@ -56,6 +62,86 @@ class LLMRateLimitError(Exception):
     """
     Exception raised when an LLM call is rate limited.
     """
+
+
+class LLMServiceUnavailableError(Exception):
+    """
+    Exception raised when an LLM service is temporarily unavailable.
+    """
+
+
+def _calculate_retry_delay(
+    attempt: int,
+    suggested_retry_after: float | None = None,
+) -> float:
+    """Calculate delay before next retry using exponential backoff.
+
+    Args:
+        attempt: The retry attempt number (0-indexed)
+        suggested_retry_after: Server-suggested wait time (from Retry-After header)
+
+    Returns:
+        Delay in seconds before next retry
+    """
+    # If server suggests a retry delay, use it (but cap it)
+    if suggested_retry_after is not None:
+        return min(suggested_retry_after, LLM_RETRY_MAX_DELAY)
+
+    # Otherwise use exponential backoff
+    delay = LLM_RETRY_INITIAL_DELAY * (LLM_RETRY_BACKOFF_FACTOR**attempt)
+    return min(delay, LLM_RETRY_MAX_DELAY)
+
+
+def _is_retryable_error(error: Exception) -> bool:
+    """Check if an error is transient and can be retried.
+
+    Args:
+        error: The exception to check
+
+    Returns:
+        True if the error is transient and a retry might succeed
+    """
+    from litellm.exceptions import (
+        RateLimitError,
+        Timeout,
+        ServiceUnavailableError,
+        APIConnectionError,
+    )
+
+    # These are transient errors that are likely to succeed on retry
+    retryable_types = (
+        RateLimitError,
+        Timeout,
+        ServiceUnavailableError,
+        APIConnectionError,
+        LLMTimeoutError,
+        LLMRateLimitError,
+        LLMServiceUnavailableError,
+    )
+
+    if isinstance(error, retryable_types):
+        return True
+
+    # Check error message for common transient patterns
+    error_str = str(error).lower()
+    transient_patterns = [
+        "rate limit",
+        "too many requests",
+        "service unavailable",
+        "temporarily unavailable",
+        "timeout",
+        "connection",
+        "overloaded",
+        "capacity",
+        "try again",
+        "retry",
+        "503",
+        "429",
+        "502",
+        "504",
+    ]
+
+    return any(pattern in error_str for pattern in transient_patterns)
 
 
 def _prompt_to_dicts(prompt: LanguageModelInput) -> list[dict[str, Any]]:
@@ -368,37 +454,80 @@ class LitellmLLM(LLM):
             user_identity=user_identity,
         )
 
-        try:
-            # NOTE: must pass in None instead of empty strings
-            # otherwise litellm can have some issues with bedrock
-            response = litellm.completion(
-                mock_response=MOCK_LLM_RESPONSE,
-                model=model,
-                api_key=self._api_key or None,
-                base_url=self._api_base or None,
-                api_version=self._api_version or None,
-                custom_llm_provider=self._custom_llm_provider or None,
-                messages=_prompt_to_dicts(prompt),
-                tools=tools,
-                tool_choice=tool_choice,
-                stream=stream,
-                temperature=temperature,
-                timeout=timeout_override or self._timeout,
-                max_tokens=max_tokens,
-                **optional_kwargs,
-                **passthrough_kwargs,
-            )
-            return response
-        except Exception as e:
-            self._record_error(prompt, e)
-            # for break pointing
-            if isinstance(e, Timeout):
-                raise LLMTimeoutError(e)
+        from litellm.exceptions import ServiceUnavailableError
+        from onyx.llm.utils import extract_retry_after_seconds
 
-            elif isinstance(e, RateLimitError):
-                raise LLMRateLimitError(e)
+        last_error: Exception | None = None
+        max_attempts = LLM_MAX_AUTO_RETRIES + 1 if LLM_AUTO_RETRY_ENABLED else 1
 
-            raise e
+        for attempt in range(max_attempts):
+            try:
+                # NOTE: must pass in None instead of empty strings
+                # otherwise litellm can have some issues with bedrock
+                response = litellm.completion(
+                    mock_response=MOCK_LLM_RESPONSE,
+                    model=model,
+                    api_key=self._api_key or None,
+                    base_url=self._api_base or None,
+                    api_version=self._api_version or None,
+                    custom_llm_provider=self._custom_llm_provider or None,
+                    messages=_prompt_to_dicts(prompt),
+                    tools=tools,
+                    tool_choice=tool_choice,
+                    stream=stream,
+                    temperature=temperature,
+                    timeout=timeout_override or self._timeout,
+                    max_tokens=max_tokens,
+                    **optional_kwargs,
+                    **passthrough_kwargs,
+                )
+                return response
+
+            except Exception as e:
+                last_error = e
+                self._record_error(prompt, e)
+
+                # Check if we should retry
+                is_last_attempt = attempt >= max_attempts - 1
+                should_retry = (
+                    LLM_AUTO_RETRY_ENABLED
+                    and not is_last_attempt
+                    and _is_retryable_error(e)
+                )
+
+                if should_retry:
+                    # Extract suggested retry-after from error if available
+                    suggested_delay = extract_retry_after_seconds(e)
+                    delay = _calculate_retry_delay(attempt, suggested_delay)
+
+                    logger.warning(
+                        f"LLM call failed with retryable error (attempt {attempt + 1}/{max_attempts}): {e}. "
+                        f"Retrying in {delay:.1f}s..."
+                    )
+                    time.sleep(delay)
+                    continue
+
+                # Not retrying - raise appropriate error type
+                if isinstance(e, Timeout):
+                    raise LLMTimeoutError(e)
+                elif isinstance(e, RateLimitError):
+                    raise LLMRateLimitError(e)
+                elif isinstance(e, ServiceUnavailableError):
+                    raise LLMServiceUnavailableError(e)
+
+                raise e
+
+        # If we exhausted all retries, raise the last error
+        if last_error:
+            if isinstance(last_error, Timeout):
+                raise LLMTimeoutError(last_error)
+            elif isinstance(last_error, RateLimitError):
+                raise LLMRateLimitError(last_error)
+            elif isinstance(last_error, ServiceUnavailableError):
+                raise LLMServiceUnavailableError(last_error)
+            raise last_error
+
+        raise RuntimeError("LLM completion failed without capturing an error")
 
     @property
     def config(self) -> LLMConfig:

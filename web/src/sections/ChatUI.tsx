@@ -293,6 +293,7 @@ const ChatUI = React.memo(
                           isRetryable={message.isRetryable ?? true}
                           details={message.errorDetails || undefined}
                           stackTrace={message.stackTrace || undefined}
+                          retryContext={message.retryContext || undefined}
                         />
                       </div>
                     );
@@ -352,6 +353,9 @@ const ChatUI = React.memo(
                     }
                     stackTrace={
                       messages[messages.length - 1]?.stackTrace || undefined
+                    }
+                    retryContext={
+                      messages[messages.length - 1]?.retryContext || undefined
                     }
                   />
                 </div>

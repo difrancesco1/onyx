@@ -134,6 +134,8 @@ export interface Message {
   errorCode?: string | null;
   isRetryable?: boolean;
   errorDetails?: Record<string, any> | null;
+  // Context preserved from failed request to enable seamless retry
+  retryContext?: RetryContext | null;
   overridden_model?: string;
   stopReason?: StreamStopReason | null;
 
@@ -224,12 +226,41 @@ export interface FileChatDisplay {
   file_ids: string[];
 }
 
+export interface RetryContext {
+  // Tool calls that completed successfully before the failure
+  completed_tool_calls: Array<{
+    tool_name: string;
+    tool_call_id: string;
+    tool_id: number;
+    tool_call_arguments: Record<string, any>;
+    tool_call_response: string;
+    turn_index: number;
+    tab_index: number;
+  }>;
+  // Partial answer text that was streamed before failure
+  partial_answer: string | null;
+  // Partial reasoning that was streamed before failure
+  partial_reasoning: string | null;
+  // The LLM cycle number where failure occurred (0-indexed)
+  failed_at_cycle: number;
+  // Number of automatic retries already attempted
+  retry_count: number;
+  // Suggested wait time before retry (in seconds) - useful for rate limits
+  suggested_retry_after: number | null;
+  // Whether this failure occurred during tool execution vs LLM call
+  failed_during_tool: boolean;
+  // Name of tool that was executing when failure occurred (if applicable)
+  failed_tool_name: string | null;
+}
+
 export interface StreamingError {
   error: string;
   stack_trace: string;
   error_code?: string;
   is_retryable?: boolean;
   details?: Record<string, any>;
+  // Context preserved from the failed request to enable seamless retry
+  retry_context?: RetryContext | null;
 }
 
 export interface InputPrompt {

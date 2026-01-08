@@ -98,3 +98,17 @@ USE_SEMANTIC_KEYWORD_EXPANSIONS_BASIC_SEARCH = (
 )
 
 USE_DIV_CON_AGENT = os.environ.get("USE_DIV_CON_AGENT", "false").lower() == "true"
+
+# LLM Retry Configuration
+# Maximum number of automatic retries for transient failures (rate limits, timeouts, service unavailable)
+LLM_MAX_AUTO_RETRIES = int(os.environ.get("LLM_MAX_AUTO_RETRIES") or 2)
+# Initial delay in seconds before first retry (will be multiplied by backoff factor for subsequent retries)
+LLM_RETRY_INITIAL_DELAY = float(os.environ.get("LLM_RETRY_INITIAL_DELAY") or 1.0)
+# Exponential backoff multiplier for retry delays
+LLM_RETRY_BACKOFF_FACTOR = float(os.environ.get("LLM_RETRY_BACKOFF_FACTOR") or 2.0)
+# Maximum delay in seconds between retries
+LLM_RETRY_MAX_DELAY = float(os.environ.get("LLM_RETRY_MAX_DELAY") or 30.0)
+# Whether to enable automatic retry for transient failures
+LLM_AUTO_RETRY_ENABLED = (
+    os.environ.get("LLM_AUTO_RETRY_ENABLED", "true").lower() == "true"
+)

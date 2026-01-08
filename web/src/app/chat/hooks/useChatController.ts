@@ -34,6 +34,7 @@ import {
   Message,
   MessageResponseIDInfo,
   RegenerationState,
+  RetryContext,
   RetrievalType,
   StreamingError,
   ToolCallMetadata,
@@ -617,6 +618,7 @@ export function useChatController({
       let errorCode: string | null = null;
       let isRetryable: boolean = true;
       let errorDetails: Record<string, any> | null = null;
+      let retryContext: RetryContext | null = null;
 
       let finalMessage: BackendMessage | null = null;
       let toolCall: ToolCallMetadata | null = null;
@@ -749,6 +751,7 @@ export function useChatController({
               errorCode = streamingError.error_code || null;
               isRetryable = streamingError.is_retryable ?? true;
               errorDetails = streamingError.details || null;
+              retryContext = streamingError.retry_context || null;
 
               setUncaughtError(frozenSessionId, streamingError.error);
               updateChatStateAction(frozenSessionId, "input");
@@ -861,6 +864,7 @@ export function useChatController({
               errorCode: errorCode,
               isRetryable: isRetryable,
               errorDetails: errorDetails,
+              retryContext: retryContext,
             },
           ],
           completeMessageTreeOverride: currentMessageTreeLocal,
