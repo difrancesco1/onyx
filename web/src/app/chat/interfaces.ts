@@ -146,6 +146,11 @@ export interface Message {
 
   // feedback state
   currentFeedback?: FeedbackType | null;
+
+  // Partial state info for error recovery
+  partialAnswer?: string | null;
+  completedToolCallCount?: number;
+  hasPartialState?: boolean;
 }
 
 export interface BackendChatSession {
@@ -230,6 +235,10 @@ export interface StreamingError {
   error_code?: string;
   is_retryable?: boolean;
   details?: Record<string, any>;
+  // Partial state info for recovery
+  partial_answer?: string | null;
+  completed_tool_calls?: number;
+  has_partial_state?: boolean;
 }
 
 export interface InputPrompt {

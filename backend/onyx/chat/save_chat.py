@@ -18,6 +18,9 @@ from onyx.utils.logger import setup_logger
 
 logger = setup_logger()
 
+# Error state constants for ChatMessage.error_state field
+ERROR_STATE_PARTIAL = "partial"
+
 
 def _create_search_doc_key(search_doc: SearchDoc) -> tuple[str, int, tuple[str, ...]]:
     """
@@ -150,6 +153,145 @@ def _create_and_link_tool_calls(
             )
 
 
+def _process_tool_call_search_docs(
+    tool_calls: list[ToolCallInfo],
+    db_session: Session,
+) -> tuple[dict[tuple[str, int, tuple[str, ...]], int], dict[str, list[int]], set[int]]:
+    """
+    Process tool calls and create SearchDoc entries for their search_docs.
+
+    Args:
+        tool_calls: List of tool call information
+        db_session: Database session for persistence
+
+    Returns:
+        Tuple of:
+        - search_doc_key_to_id: Mapping from SearchDoc key to DB ID
+        - tool_call_to_search_doc_ids: Mapping from tool_call_id to list of search_doc IDs
+        - all_search_doc_ids_set: Set of all unique SearchDoc IDs
+    """
+    search_doc_key_to_id: dict[tuple[str, int, tuple[str, ...]], int] = {}
+    tool_call_to_search_doc_ids: dict[str, list[int]] = {}
+
+    for tool_call_info in tool_calls:
+        if tool_call_info.search_docs:
+            search_doc_ids_for_tool: list[int] = []
+            for search_doc_py in tool_call_info.search_docs:
+                search_doc_key = _create_search_doc_key(search_doc_py)
+
+                if search_doc_key in search_doc_key_to_id:
+                    search_doc_ids_for_tool.append(search_doc_key_to_id[search_doc_key])
+                else:
+                    db_search_doc = create_db_search_doc(
+                        server_search_doc=search_doc_py,
+                        db_session=db_session,
+                        commit=False,
+                    )
+                    search_doc_key_to_id[search_doc_key] = db_search_doc.id
+                    search_doc_ids_for_tool.append(db_search_doc.id)
+
+            tool_call_to_search_doc_ids[tool_call_info.tool_call_id] = list(
+                set(search_doc_ids_for_tool)
+            )
+
+    # Collect all unique SearchDoc IDs
+    all_search_doc_ids_set: set[int] = set()
+    for search_doc_ids in tool_call_to_search_doc_ids.values():
+        all_search_doc_ids_set.update(search_doc_ids)
+
+    return search_doc_key_to_id, tool_call_to_search_doc_ids, all_search_doc_ids_set
+
+
+def _process_citation_docs(
+    citation_docs_info: list[CitationDocInfo],
+    search_doc_key_to_id: dict[tuple[str, int, tuple[str, ...]], int],
+    all_search_doc_ids_set: set[int],
+    db_session: Session,
+) -> dict[int, int]:
+    """
+    Process citation docs and build citation number to search doc ID mapping.
+
+    Args:
+        citation_docs_info: List of citation document information
+        search_doc_key_to_id: Existing mapping from SearchDoc key to DB ID (will be mutated)
+        all_search_doc_ids_set: Set of all SearchDoc IDs (will be mutated for project files)
+        db_session: Database session for persistence
+
+    Returns:
+        Mapping from citation number to search doc ID
+    """
+    citation_number_to_search_doc_id: dict[int, int] = {}
+
+    for citation_doc_info in citation_docs_info:
+        search_doc_py = citation_doc_info.search_doc
+        search_doc_key = _create_search_doc_key(search_doc_py)
+
+        if search_doc_key in search_doc_key_to_id:
+            db_search_doc_id = search_doc_key_to_id[search_doc_key]
+        else:
+            is_project_file = search_doc_py.source_type == DocumentSource.FILE
+
+            if is_project_file:
+                logger.info(
+                    f"Project file citation {search_doc_py.document_id} not in tool calls, creating it"
+                )
+            else:
+                logger.warning(
+                    f"Citation doc {search_doc_py.document_id} not found in tool call search_docs, creating it"
+                )
+
+            db_search_doc = create_db_search_doc(
+                server_search_doc=search_doc_py,
+                db_session=db_session,
+                commit=False,
+            )
+            db_search_doc_id = db_search_doc.id
+            search_doc_key_to_id[search_doc_key] = db_search_doc_id
+
+            if is_project_file:
+                all_search_doc_ids_set.add(db_search_doc_id)
+
+        if citation_doc_info.citation_number is not None:
+            citation_number_to_search_doc_id[citation_doc_info.citation_number] = (
+                db_search_doc_id
+            )
+
+    return citation_number_to_search_doc_id
+
+
+def _build_citations_mapping(
+    citation_docs_info: list[CitationDocInfo],
+    citation_number_to_search_doc_id: dict[int, int],
+    warn_on_missing: bool = True,
+) -> dict[int, int]:
+    """
+    Build the final citations mapping from citation docs info.
+
+    Args:
+        citation_docs_info: List of citation document information
+        citation_number_to_search_doc_id: Mapping from citation number to search doc ID
+        warn_on_missing: Whether to log warnings for missing citations
+
+    Returns:
+        Citations mapping (citation number -> search doc ID)
+    """
+    citations: dict[int, int] = {}
+    for citation_doc_info in citation_docs_info:
+        if citation_doc_info.citation_number is not None:
+            search_doc_id = citation_number_to_search_doc_id.get(
+                citation_doc_info.citation_number
+            )
+            if search_doc_id is not None:
+                citations[citation_doc_info.citation_number] = search_doc_id
+            elif warn_on_missing:
+                logger.warning(
+                    f"Citation number {citation_doc_info.citation_number} found in citation_docs_info "
+                    f"but no matching search doc ID in mapping"
+                )
+
+    return citations
+
+
 def save_chat_turn(
     message_text: str,
     reasoning_tokens: str | None,
@@ -200,93 +342,18 @@ def save_chat_turn(
     else:
         assistant_message.token_count = 0
 
-    # 2. Create SearchDoc entries from tool_calls
-    # Build mapping from SearchDoc to DB SearchDoc ID
-    # Use (document_id, chunk_ind, match_highlights) as key to avoid duplicates
-    # while ensuring different versions with different highlights are stored separately
-    search_doc_key_to_id: dict[tuple[str, int, tuple[str, ...]], int] = {}
-    tool_call_to_search_doc_ids: dict[str, list[int]] = {}
+    # 2-3. Process tool calls and their search docs
+    search_doc_key_to_id, tool_call_to_search_doc_ids, all_search_doc_ids_set = (
+        _process_tool_call_search_docs(tool_calls, db_session)
+    )
 
-    # Process tool calls and their search docs
-    for tool_call_info in tool_calls:
-        if tool_call_info.search_docs:
-            search_doc_ids_for_tool: list[int] = []
-            for search_doc_py in tool_call_info.search_docs:
-                # Create a unique key for this SearchDoc version
-                search_doc_key = _create_search_doc_key(search_doc_py)
-
-                # Check if we've already created this exact SearchDoc version
-                if search_doc_key in search_doc_key_to_id:
-                    search_doc_ids_for_tool.append(search_doc_key_to_id[search_doc_key])
-                else:
-                    # Create new DB SearchDoc entry
-                    db_search_doc = create_db_search_doc(
-                        server_search_doc=search_doc_py,
-                        db_session=db_session,
-                        commit=False,
-                    )
-                    search_doc_key_to_id[search_doc_key] = db_search_doc.id
-                    search_doc_ids_for_tool.append(db_search_doc.id)
-
-            tool_call_to_search_doc_ids[tool_call_info.tool_call_id] = list(
-                set(search_doc_ids_for_tool)
-            )
-
-    # 3. Collect all unique SearchDoc IDs from all tool calls to link to ChatMessage
-    # Use a set to deduplicate by ID (since we've already deduplicated by key above)
-    all_search_doc_ids_set: set[int] = set()
-    for search_doc_ids in tool_call_to_search_doc_ids.values():
-        all_search_doc_ids_set.update(search_doc_ids)
-
-    # 4. Build citation mapping from citation_docs_info
-    citation_number_to_search_doc_id: dict[int, int] = {}
-
-    for citation_doc_info in citation_docs_info:
-        # Extract SearchDoc pydantic model
-        search_doc_py = citation_doc_info.search_doc
-
-        # Create the unique key for this SearchDoc version
-        search_doc_key = _create_search_doc_key(search_doc_py)
-
-        # Get the search doc ID (should already exist from processing tool_calls)
-        if search_doc_key in search_doc_key_to_id:
-            db_search_doc_id = search_doc_key_to_id[search_doc_key]
-        else:
-            # Citation doc not found in tool call search_docs
-            # Expected case: Project files (source_type=FILE) are cited but don't come from tool calls
-            # Unexpected case: Other citation-only docs (indicates a potential issue upstream)
-            is_project_file = search_doc_py.source_type == DocumentSource.FILE
-
-            if is_project_file:
-                logger.info(
-                    f"Project file citation {search_doc_py.document_id} not in tool calls, creating it"
-                )
-            else:
-                logger.warning(
-                    f"Citation doc {search_doc_py.document_id} not found in tool call search_docs, creating it"
-                )
-
-            # Create the SearchDoc in the database
-            # NOTE: It's important that this maps to the saved DB Document ID, because
-            # the match-highlights are specific to this saved version, not any document that has
-            # the same document_id.
-            db_search_doc = create_db_search_doc(
-                server_search_doc=search_doc_py,
-                db_session=db_session,
-                commit=False,
-            )
-            db_search_doc_id = db_search_doc.id
-            search_doc_key_to_id[search_doc_key] = db_search_doc_id
-
-            # Link project files to ChatMessage to enable frontend preview
-            if is_project_file:
-                all_search_doc_ids_set.add(db_search_doc_id)
-
-        # Build mapping from citation number to search doc ID
-        if citation_doc_info.citation_number is not None:
-            citation_number_to_search_doc_id[citation_doc_info.citation_number] = (
-                db_search_doc_id
-            )
+    # 4. Process citation docs
+    citation_number_to_search_doc_id = _process_citation_docs(
+        citation_docs_info,
+        search_doc_key_to_id,
+        all_search_doc_ids_set,
+        db_session,
+    )
 
     # 5. Link all unique SearchDocs (from both tool calls and citations) to ChatMessage
     final_search_doc_ids: list[int] = list(all_search_doc_ids_set)
@@ -306,23 +373,104 @@ def save_chat_turn(
         tool_call_to_search_doc_ids=tool_call_to_search_doc_ids,
     )
 
-    # 7. Build citations mapping from citation_docs_info
-    # Any citation_doc_info with a citation_number appeared in the text and should be mapped
-    citations: dict[int, int] = {}
-    for citation_doc_info in citation_docs_info:
-        if citation_doc_info.citation_number is not None:
-            search_doc_id = citation_number_to_search_doc_id.get(
-                citation_doc_info.citation_number
-            )
-            if search_doc_id is not None:
-                citations[citation_doc_info.citation_number] = search_doc_id
-            else:
-                logger.warning(
-                    f"Citation number {citation_doc_info.citation_number} found in citation_docs_info "
-                    f"but no matching search doc ID in mapping"
-                )
-
+    # 7. Build citations mapping
+    citations = _build_citations_mapping(
+        citation_docs_info, citation_number_to_search_doc_id, warn_on_missing=True
+    )
     assistant_message.citations = citations if citations else None
 
     # Finally save the messages, tool calls, and docs
+    db_session.commit()
+
+
+def save_partial_chat_turn(
+    partial_answer: str | None,
+    reasoning_tokens: str | None,
+    tool_calls: list[ToolCallInfo],
+    citation_docs_info: list[CitationDocInfo],
+    db_session: Session,
+    assistant_message: ChatMessage,
+    error_message: str,
+    is_clarification: bool = False,
+) -> None:
+    """
+    Save partial progress when an LLM provider fails mid-conversation.
+
+    This saves any completed tool calls and partial answer text so that
+    on retry, the user doesn't lose all progress. The message is marked
+    with error_state=ERROR_STATE_PARTIAL to indicate it has resumable state.
+
+    Args:
+        partial_answer: Any partial response text before failure (can be None)
+        reasoning_tokens: Optional reasoning tokens generated before failure
+        tool_calls: List of completed tool call information
+        citation_docs_info: List of citation document information
+        db_session: Database session for persistence
+        assistant_message: The ChatMessage object to populate
+        error_message: The error message to store
+        is_clarification: Whether this was a clarification question (deep research flow)
+    """
+    # Only save if we have something meaningful to preserve
+    has_partial_state = bool(partial_answer) or bool(tool_calls) or bool(reasoning_tokens)
+
+    if not has_partial_state:
+        # Nothing to save, just mark as error
+        assistant_message.error = error_message
+        assistant_message.message = ""
+        assistant_message.token_count = 0
+        db_session.commit()
+        return
+
+    # Set the partial answer or empty string
+    message_text = partial_answer or ""
+    assistant_message.message = message_text
+    assistant_message.reasoning_tokens = reasoning_tokens
+    assistant_message.error = error_message
+    assistant_message.error_state = ERROR_STATE_PARTIAL
+    assistant_message.is_clarification = is_clarification
+
+    # Calculate token count
+    default_tokenizer = get_tokenizer(None, None)
+    if message_text:
+        assistant_message.token_count = len(default_tokenizer.encode(message_text))
+    else:
+        assistant_message.token_count = 0
+
+    # Process tool calls and their search docs (shared logic)
+    search_doc_key_to_id, tool_call_to_search_doc_ids, all_search_doc_ids_set = (
+        _process_tool_call_search_docs(tool_calls, db_session)
+    )
+
+    # Process citation docs (shared logic)
+    citation_number_to_search_doc_id = _process_citation_docs(
+        citation_docs_info,
+        search_doc_key_to_id,
+        all_search_doc_ids_set,
+        db_session,
+    )
+
+    # Link SearchDocs to ChatMessage
+    final_search_doc_ids: list[int] = list(all_search_doc_ids_set)
+    if final_search_doc_ids:
+        add_search_docs_to_chat_message(
+            chat_message_id=assistant_message.id,
+            search_doc_ids=final_search_doc_ids,
+            db_session=db_session,
+        )
+
+    # Create ToolCall entries
+    _create_and_link_tool_calls(
+        tool_calls=tool_calls,
+        assistant_message=assistant_message,
+        db_session=db_session,
+        default_tokenizer=default_tokenizer,
+        tool_call_to_search_doc_ids=tool_call_to_search_doc_ids,
+    )
+
+    # Build citations mapping (don't warn on missing for partial saves)
+    citations = _build_citations_mapping(
+        citation_docs_info, citation_number_to_search_doc_id, warn_on_missing=False
+    )
+    assistant_message.citations = citations if citations else None
+
     db_session.commit()
