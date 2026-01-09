@@ -125,6 +125,7 @@ from onyx.server.query_and_chat.query_backend import basic_router as query_route
 from onyx.server.saml import router as saml_router
 from onyx.server.settings.api import admin_router as settings_admin_router
 from onyx.server.settings.api import basic_router as settings_router
+from onyx.server.analytics.api import router as analytics_router
 from onyx.server.token_rate_limits.api import (
     router as token_rate_limit_settings_router,
 )
@@ -416,6 +417,7 @@ def get_application(lifespan_override: Lifespan | None = None) -> FastAPI:
     include_router_with_global_prefix_prepended(application, federated_router)
     include_router_with_global_prefix_prepended(application, mcp_router)
     include_router_with_global_prefix_prepended(application, mcp_admin_router)
+    include_router_with_global_prefix_prepended(application, analytics_router)
 
     if AUTH_TYPE != AuthType.DISABLED:
         include_router_with_global_prefix_prepended(application, pat_router)
