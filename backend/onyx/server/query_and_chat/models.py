@@ -108,6 +108,10 @@ class SendMessageRequest(BaseModel):
     # When False, returns ChatFullResponse with complete data
     stream: bool = True
 
+    # When True, attempts to resume from partial state saved during a previous
+    # failed attempt. Skips re-executing completed tool calls.
+    resume_from_partial: bool = False
+
     @model_validator(mode="after")
     def check_chat_session_id_or_info(self) -> "SendMessageRequest":
         # If neither is provided, default to creating a new chat session using the

@@ -32,6 +32,7 @@ from onyx.chat.models import StreamingError
 from onyx.chat.models import ToolCallResponse
 from onyx.chat.prompt_utils import calculate_reserved_tokens
 from onyx.chat.save_chat import save_chat_turn
+from onyx.chat.save_chat import save_partial_chat_turn
 from onyx.chat.stop_signal_checker import is_connected as check_stop_signal
 from onyx.chat.stop_signal_checker import reset_cancel_status
 from onyx.configs.constants import DEFAULT_PERSONA_ID
@@ -650,13 +651,50 @@ def handle_stream_message_objects(
         error_msg = str(e)
         stack_trace = traceback.format_exc()
 
+        # Collect partial state info for recovery
+        partial_answer = state_container.get_answer_tokens() if state_container else None
+        completed_tool_calls = len(state_container.get_tool_calls()) if state_container else 0
+        reasoning_tokens = state_container.get_reasoning_tokens() if state_container else None
+        has_partial_state = bool(partial_answer) or completed_tool_calls > 0 or bool(reasoning_tokens)
+
         if isinstance(e, ToolCallException):
+            # Save partial state for retryable tool call errors
+            if has_partial_state and assistant_response:
+                try:
+                    # Build citation_docs_info from state container
+                    citation_docs_info: list[CitationDocInfo] = []
+                    if state_container:
+                        for citation_num, search_doc in state_container.get_citation_to_doc().items():
+                            citation_docs_info.append(
+                                CitationDocInfo(
+                                    search_doc=search_doc,
+                                    citation_number=citation_num,
+                                )
+                            )
+
+                    save_partial_chat_turn(
+                        partial_answer=partial_answer,
+                        reasoning_tokens=reasoning_tokens,
+                        tool_calls=state_container.get_tool_calls() if state_container else [],
+                        citation_docs_info=citation_docs_info,
+                        db_session=db_session,
+                        assistant_message=assistant_response,
+                        error_message=error_msg,
+                        is_clarification=state_container.is_clarification if state_container else False,
+                    )
+                except Exception as save_error:
+                    logger.warning(f"Failed to save partial state: {save_error}")
+                    db_session.rollback()
+
             yield StreamingError(
                 error=error_msg,
                 stack_trace=stack_trace,
                 error_code="TOOL_CALL_FAILED",
                 is_retryable=True,
                 details={"tool_name": e.tool_name} if e.tool_name else None,
+                partial_answer=partial_answer,
+                completed_tool_calls=completed_tool_calls,
+                has_partial_state=has_partial_state,
             )
         elif llm:
             client_error_msg, error_code, is_retryable = litellm_exception_to_error_msg(
@@ -670,6 +708,34 @@ def handle_stream_message_objects(
                     llm.config.api_key, "[REDACTED_API_KEY]"
                 )
 
+            # Save partial state for retryable LLM errors
+            if is_retryable and has_partial_state and assistant_response:
+                try:
+                    # Build citation_docs_info from state container
+                    citation_docs_info = []
+                    if state_container:
+                        for citation_num, search_doc in state_container.get_citation_to_doc().items():
+                            citation_docs_info.append(
+                                CitationDocInfo(
+                                    search_doc=search_doc,
+                                    citation_number=citation_num,
+                                )
+                            )
+
+                    save_partial_chat_turn(
+                        partial_answer=partial_answer,
+                        reasoning_tokens=reasoning_tokens,
+                        tool_calls=state_container.get_tool_calls() if state_container else [],
+                        citation_docs_info=citation_docs_info,
+                        db_session=db_session,
+                        assistant_message=assistant_response,
+                        error_message=client_error_msg,
+                        is_clarification=state_container.is_clarification if state_container else False,
+                    )
+                except Exception as save_error:
+                    logger.warning(f"Failed to save partial state: {save_error}")
+                    db_session.rollback()
+
             yield StreamingError(
                 error=client_error_msg,
                 stack_trace=stack_trace,
@@ -679,17 +745,20 @@ def handle_stream_message_objects(
                     "model": llm.config.model_name,
                     "provider": llm.config.model_provider,
                 },
+                partial_answer=partial_answer if is_retryable else None,
+                completed_tool_calls=completed_tool_calls if is_retryable else 0,
+                has_partial_state=has_partial_state if is_retryable else False,
             )
         else:
-            # LLM was never initialized - early failure
+            # LLM was never initialized - early failure, no partial state
             yield StreamingError(
                 error="Failed to initialize the chat. Please check your configuration and try again.",
                 stack_trace=stack_trace,
                 error_code="INIT_FAILED",
                 is_retryable=True,
             )
+            db_session.rollback()
 
-        db_session.rollback()
         return
 
 

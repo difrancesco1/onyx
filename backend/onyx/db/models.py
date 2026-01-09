@@ -2139,6 +2139,9 @@ class ChatMessage(Base):
 
     # Metadata
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Tracks partial progress state when LLM provider fails mid-conversation
+    # None = successful completion, 'partial' = has partial progress that can be resumed
+    error_state: Mapped[str | None] = mapped_column(String(50), nullable=True)
     time_sent: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

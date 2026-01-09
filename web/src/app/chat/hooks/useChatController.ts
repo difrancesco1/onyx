@@ -617,6 +617,9 @@ export function useChatController({
       let errorCode: string | null = null;
       let isRetryable: boolean = true;
       let errorDetails: Record<string, any> | null = null;
+      let partialAnswer: string | null = null;
+      let completedToolCallCount: number = 0;
+      let hasPartialState: boolean = false;
 
       let finalMessage: BackendMessage | null = null;
       let toolCall: ToolCallMetadata | null = null;
@@ -749,6 +752,9 @@ export function useChatController({
               errorCode = streamingError.error_code || null;
               isRetryable = streamingError.is_retryable ?? true;
               errorDetails = streamingError.details || null;
+              partialAnswer = streamingError.partial_answer || null;
+              completedToolCallCount = streamingError.completed_tool_calls || 0;
+              hasPartialState = streamingError.has_partial_state || false;
 
               setUncaughtError(frozenSessionId, streamingError.error);
               updateChatStateAction(frozenSessionId, "input");
@@ -861,6 +867,9 @@ export function useChatController({
               errorCode: errorCode,
               isRetryable: isRetryable,
               errorDetails: errorDetails,
+              partialAnswer: partialAnswer,
+              completedToolCallCount: completedToolCallCount,
+              hasPartialState: hasPartialState,
             },
           ],
           completeMessageTreeOverride: currentMessageTreeLocal,
