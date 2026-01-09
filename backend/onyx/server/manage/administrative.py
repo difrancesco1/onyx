@@ -2,10 +2,12 @@ from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from typing import cast
+from typing import List
 
 from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from onyx.auth.users import current_admin_user
@@ -32,6 +34,7 @@ from onyx.key_value_store.factory import get_kv_store
 from onyx.key_value_store.interface import KvKeyNotFoundError
 from onyx.llm.factory import get_default_llm
 from onyx.llm.utils import test_llm
+from onyx.db.token_usage import fetch_token_usage_analytics
 from onyx.server.documents.models import ConnectorCredentialPairIdentifier
 from onyx.server.manage.models import BoostDoc
 from onyx.server.manage.models import BoostUpdateRequest
@@ -40,6 +43,8 @@ from onyx.server.models import StatusResponse
 from onyx.server.utils import PUBLIC_API_TAGS
 from onyx.utils.logger import setup_logger
 from shared_configs.contextvars import get_current_tenant_id
+
+_DEFAULT_LOOKBACK_DAYS = 30
 
 router = APIRouter(prefix="/manage")
 logger = setup_logger()
@@ -209,3 +214,59 @@ def create_deletion_attempt_for_connector_id(
         file_store = get_default_file_store()
         for file_id in connector.connector_specific_config.get("file_locations", []):
             file_store.delete_file(file_id)
+
+
+class DailyTokenUsageResponse(BaseModel):
+    date: datetime
+    total_tokens: int
+    chat_tokens: int
+    tool_tokens: int
+    total_messages: int
+
+
+class TokenUsageResponse(BaseModel):
+    daily_usage: List[DailyTokenUsageResponse]
+    total_tokens: int
+    total_chat_tokens: int
+    total_tool_tokens: int
+    total_messages: int
+
+
+@router.get("/admin/token-usage")
+def get_token_usage_analytics(
+    start: datetime | None = None,
+    end: datetime | None = None,
+    _: User | None = Depends(current_admin_user),
+    db_session: Session = Depends(get_session),
+) -> TokenUsageResponse:
+    """
+    Returns LLM token usage analytics for the organization.
+    Includes daily breakdown with both chat message tokens and tool call tokens.
+    """
+    start = start or (datetime.now(tz=timezone.utc) - timedelta(days=_DEFAULT_LOOKBACK_DAYS))
+    end = end or datetime.now(tz=timezone.utc)
+
+    daily_data = fetch_token_usage_analytics(db_session, start, end)
+    daily_usage = [
+        DailyTokenUsageResponse(
+            date=datetime.combine(date, datetime.min.time()),
+            total_tokens=total_tokens,
+            chat_tokens=chat_tokens,
+            tool_tokens=tool_tokens,
+            total_messages=message_count,
+        )
+        for total_tokens, chat_tokens, tool_tokens, message_count, date in daily_data
+    ]
+
+    total_tokens = sum(d.total_tokens for d in daily_usage)
+    total_chat_tokens = sum(d.chat_tokens for d in daily_usage)
+    total_tool_tokens = sum(d.tool_tokens for d in daily_usage)
+    total_messages = sum(d.total_messages for d in daily_usage)
+
+    return TokenUsageResponse(
+        daily_usage=daily_usage,
+        total_tokens=total_tokens,
+        total_chat_tokens=total_chat_tokens,
+        total_tool_tokens=total_tool_tokens,
+        total_messages=total_messages,
+    )
