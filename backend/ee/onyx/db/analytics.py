@@ -348,3 +348,5 @@ def user_can_view_assistant_stats(
 
     persona = db_session.execute(stmt).scalar_one_or_none()
     return persona is not None
+
+
